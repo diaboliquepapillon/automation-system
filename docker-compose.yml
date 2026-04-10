@@ -1,0 +1,10 @@
+version: "3.9"
+services:
+  automation:
+    build: .
+    container_name: automation-system
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./logs:/app/logs
+      - ./data:/app/data
+    command: ["python", "main.py", "--config", "config.yaml", "start-scheduler"]

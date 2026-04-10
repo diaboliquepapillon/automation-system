@@ -1,0 +1,135 @@
+app:
+  name: "automation-system"
+  env: "dev"
+
+notifications:
+  enabled_events: ["success", "failure", "threshold"]
+  channels:
+    webhook:
+      enabled: true
+      url: "https://httpbin.org/post"
+    email:
+      enabled: false
+      host: "smtp.example.com"
+      port: 587
+      starttls: true
+      username: ""
+      password: ""
+      from: "automation@example.com"
+      to:
+        - "ops@example.com"
+
+pipelines:
+  user_posts_pipeline:
+    tasks:
+      - "fetch_data"
+      - "process_data"
+      - "save_results"
+      - "notify"
+    retry:
+      enabled: true
+      max_attempts: 3
+      delay_seconds: 2
+      backoff_multiplier: 2
+    task_config:
+      fetch_data:
+        endpoint: "https://jsonplaceholder.typicode.com/posts"
+        method: "GET"
+        retries: 3
+        pagination:
+          enabled: false
+      process_data:
+        select_columns: ["userId", "id", "title", "body"]
+        rename_columns:
+          userId: "user_id"
+        fill_na:
+          body: ""
+        drop_duplicates_on: ["id"]
+        threshold_count: 50
+      save_results:
+        output_dir: "outputs"
+        export_csv: true
+        export_json: true
+      notify:
+        enabled_events: ["success", "failure", "threshold"]
+        channels:
+          webhook:
+            enabled: true
+            url: "https://httpbin.org/post"
+          email:
+            enabled: false
+            host: "smtp.example.com"
+            port: 587
+            starttls: true
+            username: ""
+            password: ""
+            from: "automation@example.com"
+            to:
+              - "ops@example.com"
+
+scheduler:
+  timezone: "UTC"
+  jobs:
+    - id: "job_user_posts_interval"
+      pipeline: "user_posts_pipeline"
+      trigger:
+        type: "interval"
+        seconds: 300
+    - id: "job_user_posts_cron"
+      pipeline: "user_posts_pipeline"
+      trigger:
+        type: "cron"
+        expression: "0 * * * *"
+timezone: "UTC"
+
+logging:
+  file: "logs/automation.log"
+
+data_sources:
+  posts_api:
+    url: "https://jsonplaceholder.typicode.com/posts"
+
+notifications:
+  webhook:
+    enabled: false
+    url: "https://example.com/webhook"
+  email:
+    enabled: false
+    smtp_host: "smtp.example.com"
+    smtp_port: 587
+    use_tls: true
+    username: ""
+    password: ""
+    from_address: "automation@example.com"
+    to_addresses:
+      - "ops@example.com"
+
+workflows:
+  daily_posts_pipeline:
+    - task: "fetch_api_data"
+      params:
+        pages: 3
+        per_page: 20
+    - task: "process_data"
+      params:
+        long_post_threshold: 120
+    - task: "save_results"
+      params:
+        csv_path: "data/processed_posts.csv"
+        json_path: "data/processed_posts.json"
+    - task: "threshold_alert"
+      params:
+        min_long_posts: 30
+
+schedule:
+  jobs:
+    - id: "posts_pipeline_every_30m"
+      workflow: "daily_posts_pipeline"
+      trigger: "interval"
+      seconds: 1800
+    - id: "posts_pipeline_morning_utc"
+      workflow: "daily_posts_pipeline"
+      trigger: "cron"
+      hour: 8
+      minute: 0
+      day_of_week: "mon-fri"
