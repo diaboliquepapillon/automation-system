@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Automation System — a modular Python platform for API workflows, scheduling, and notifications."
+    />
+    <title>Automation System</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+    <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  </head>
+  <body>
+    <header class="hero">
+      <p class="eyebrow">Internal automation platform</p>
+      <h1>Automation System</h1>
+      <p class="lede">
+        Config-driven pipelines for API and web workflows, APScheduler jobs, pandas
+        processing, and webhook or email alerts — with structured logging built in.
+      </p>
+      <div class="actions">
+        <!-- Replace with your repository URL before going live. -->
+        <a class="btn primary" href="https://github.com/YOUR_ORG/automation-system">View on GitHub</a>
+        <a class="btn" href="#architecture">Architecture</a>
+      </div>
+    </header>
+
+    <main>
+      <section id="capabilities" class="section">
+        <h2>Capabilities</h2>
+        <ul class="grid">
+          <li>
+            <h3>Task engine</h3>
+            <p>Composable tasks with shared context and clear success or failure semantics.</p>
+          </li>
+          <li>
+            <h3>Web and API</h3>
+            <p>HTTP automation with httpx, retries, and optional pagination helpers.</p>
+          </li>
+          <li>
+            <h3>Scheduling</h3>
+            <p>Interval and cron triggers via APScheduler with job run logging.</p>
+          </li>
+          <li>
+            <h3>Data and alerts</h3>
+            <p>pandas transforms, CSV and JSON export, webhooks and SMTP notifications.</p>
+          </li>
+        </ul>
+      </section>
+
+      <section id="architecture" class="section muted">
+        <h2>Where things run</h2>
+        <p>
+          This Netlify site is the <strong>static project front door</strong> (docs and overview).
+          The Python scheduler and workers should run on a host that supports long-lived
+          processes — for example Docker on your cloud provider, Railway, Render, or a VM.
+        </p>
+      </section>
+
+      <section id="quickstart" class="section">
+        <h2>Quick start (runtime)</h2>
+        <pre class="code"><code>python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python main.py --config config.yaml run-pipeline --name user_posts_pipeline</code></pre>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>Automation System · Python · APScheduler · httpx · pandas</p>
+    </footer>
+  </body>
+</html>

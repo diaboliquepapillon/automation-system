@@ -230,6 +230,23 @@ Build and run:
 docker compose up --build
 ```
 
+## Netlify (static project site)
+
+This repo includes a small static site under `site/` and `netlify.toml`. Netlify is used as a **documentation and landing page** host only. Long-running Python jobs (scheduler, workers) must run elsewhere (Docker, a VM, Railway, Render, and so on).
+
+1. Push the repository to GitHub (or GitLab/Bitbucket).
+2. In [Netlify](https://app.netlify.com/), choose **Add new site** → **Import an existing project**.
+3. Connect the repo and use these settings (also defined in `netlify.toml`):
+   - **Build command**: leave empty (no static site generator).
+   - **Publish directory**: `site`.
+4. Deploy. Update the GitHub URL in `site/index.html` if you still see the `YOUR_ORG` placeholder.
+
+Local preview with Netlify CLI (optional):
+
+```bash
+npx netlify-cli dev
+```
+
 ## Define Tasks and Workflows
 
 ### 1) Add a task plugin
