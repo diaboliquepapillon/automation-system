@@ -1,293 +1,101 @@
 # Automation System
 
-A production-style Python automation framework for API/web workflows, scheduling, notifications, and observability.
+## Overview
 
-## What This System Does
+Automation System is a Python orchestration service for **config-driven data pipelines**: it fetches data over HTTP, transforms it with pandas, writes structured outputs, and emits notifications. It addresses the operational gap between one-off scripts and ad-hoc cron jobs by providing a **single runtime** with explicit task sequencing, retries, scheduling, and structured logging. The outcome is a maintainable baseline for recurring integrations and internal tooling that can be extended without rewriting orchestration logic.
 
-- Executes modular pipelines made of reusable tasks.
-- Pulls data from APIs (including paginated endpoints).
-- Cleans/transforms data with pandas.
-- Exports results to CSV and JSON.
-- Runs jobs on interval and cron schedules.
-- Sends success/failure/threshold notifications (webhook and optional SMTP email).
-- Produces structured JSON logs for easier monitoring and incident debugging.
+## Key Features
 
-## Project Structure
+- **Declarative pipelines** defined in YAML (`pipelines.*.tasks`, per-task `task_config`, optional pipeline-level retry policy).
+- **Sequential task execution** with a shared execution context passed from task to task.
+- **HTTP ingestion** with configurable retries at the task layer (`httpx`).
+- **Data processing** with pandas: selection, renaming, deduplication, NA handling, and threshold evaluation.
+- **Exports** to CSV and JSON under a configurable output directory.
+- **Notifications** for success, failure, and threshold events via webhook and optional SMTP.
+- **Scheduling** with APScheduler: interval jobs and cron expressions (UTC by default).
+- **Structured logging** for pipeline and task lifecycle events (JSON-oriented log records).
+- **Static project site** published separately via Netlify (`site/`, `netlify.toml`) for documentation and landing content; the Python runtime is not hosted on Netlify.
 
-```text
-automation-system/
-├── core/
-│   ├── scheduler.py
-│   └── task_runner.py
-├── services/
-│   ├── notifier.py
-│   └── scraper.py
-├── tasks/
-│   ├── fetch_data.py
-│   ├── notify.py
-│   └── process_data.py
-├── utils/
-│   ├── config.py
-│   ├── logging.py
-│   └── retry.py
-├── logs/
-├── outputs/
-├── config.yaml
-├── main.py
-├── requirements.txt
-└── Dockerfile
-```
+## Tech Stack
 
-## Why Modular Design Matters
+| Area | Technologies |
+| --- | --- |
+| Language & runtime | Python 3 |
+| HTTP client | `httpx` |
+| Data processing | `pandas` |
+| Configuration | `PyYAML` |
+| Scheduling | `APScheduler` (blocking scheduler, thread pool executor) |
+| Notifications | Webhook (`httpx`), SMTP (`smtplib`) |
+| Containerization | Docker (optional) |
+| Static site / docs host | Netlify (optional) |
 
-- Each task has one responsibility (fetch/process/save/notify).
-- Pipelines are assembled by configuration, not hardcoded flow.
-- New tasks can be added without rewriting the orchestration engine.
-- Services (scraper/notifier) are reusable across many pipelines.
-- This reduces coupling and improves testability and maintainability.
+## Architecture / Approach
 
-## How Scheduling Works
+The system separates **orchestration** from **task logic**:
 
-- APScheduler is used as the scheduler runtime.
-- `interval` trigger runs jobs every N seconds.
-- `cron` trigger runs jobs at specific calendar times.
-- Each scheduled job maps to a named pipeline in `config.yaml`.
-- Job execution events are logged through scheduler listeners.
+- **`TaskRunner`** (`core/task_runner.py`) maintains a registry of named tasks and executes a pipeline as an ordered list. Each task receives the accumulated `context` dict and returns an updated context, enabling composable steps without global state.
+- **`main.py`** wires concrete tasks (`fetch_data`, `process_data`, `save_results`, `notify`) and applies **`with_retry`** around an entire pipeline run when enabled in config, giving coarse-grained fault tolerance in addition to finer-grained HTTP retries inside tasks.
+- **`SchedulerService`** (`core/scheduler.py`) wraps APScheduler with interval and cron triggers, listener hooks for executed/failed jobs, and conservative job defaults (`max_instances=1`) to limit overlapping runs.
+- **`Notifier`** centralizes outbound alerts so pipeline outcomes and thresholds do not scatter SMTP/webhook code across tasks.
 
-## How Retries and Fault Tolerance Work
+Design emphasis: **explicit registration** of tasks (clear dependencies and startup behavior), **YAML-driven behavior** (operations can change schedules and parameters without code edits), and **observability-friendly logs** for production triage.
 
-- Pipeline-level retries are configured under `pipelines.<name>.retry`.
-- Network/API requests use retry with exponential backoff.
-- Failures produce:
-  - structured error logs
-  - failure notification events
-- Success and threshold events also generate notifications.
-
-## Installation
+## Installation & Setup
 
 ```bash
+git clone https://github.com/diaboliquepapillon/automation-system.git
+cd automation-system
+
 python3 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-## CLI Usage
+Optional: run with Docker after adjusting compose/command to match the CLI (see Usage).
 
-List pipelines:
+## Usage
+
+List configured pipelines (keys under `pipelines` in `config.yaml`):
 
 ```bash
 python main.py --config config.yaml list-pipelines
 ```
 
-Run one pipeline now:
+Run a single pipeline immediately (example name matches sample config):
 
 ```bash
 python main.py --config config.yaml run-pipeline --name user_posts_pipeline
 ```
 
-Run scheduler loop:
+Start the long-running scheduler (blocking process):
 
 ```bash
 python main.py --config config.yaml schedule
 ```
 
-## How to Define Tasks
+**Defining a pipeline:** add an entry under `pipelines` with `tasks` (ordered strings matching registered task names), optional `retry`, and `task_config` blocks per task. Register new task implementations in `build_task_runner()` in `main.py`.
 
-1. Create a task class in `tasks/` with:
-   - `name`
-   - `run(context, config) -> context`
-2. Register the task in `build_task_runner()` inside `main.py`.
-3. Add it to a pipeline task list in `config.yaml`.
-4. Add task-specific configuration under `task_config`.
+**Netlify (static site only):** connect the repository in Netlify; publish directory `site` (see `netlify.toml`). The automation runtime should run on a server, container platform, or VM—not on Netlify.
 
-Example pipeline fragment:
+## Results / Output
 
-```yaml
-pipelines:
-  user_posts_pipeline:
-    tasks:
-      - fetch_data
-      - process_data
-      - save_results
-      - notify
-```
+- **Artifacts:** processed datasets written as CSV/JSON under the directory configured for `save_results` (sample: `outputs/`).
+- **Logs:** structured log events for pipeline start/finish, per-task start/finish, scheduler lifecycle, and job execution outcomes (default log configuration is set up via `configure_logging()` in `main.py`).
+- **Notifications:** webhook POST (and optional email) on successful completion, failures, and threshold conditions when enabled in configuration.
+- **Performance:** wall-clock duration per pipeline run is recorded in `TaskExecutionResult.duration_seconds` and included in success log metadata; throughput depends on API latency, dataset size, and retry settings—not benchmarked as a fixed SLA in this repository.
 
-## Real-World Use Cases
+## Key Learnings
 
-- Daily sales sync from partner API into internal reports.
-- Hourly incident data pull, normalization, and Slack alerting.
-- Website inventory scrape + threshold alert for stockouts.
-- Compliance workflow: periodic data extraction + archival export.
+- **Registry + explicit wiring** trades a small amount of boilerplate for predictable dependency injection and easier code review compared to fully implicit plugin discovery.
+- **Context passing between tasks** keeps pipelines linear and testable while avoiding hidden global state.
+- **Layered retries** (HTTP vs whole-pipeline) require clear documentation so operators know which failures will re-run automatically.
+- **Scheduler defaults** (`max_instances`, coalescing policy) materially affect production safety under slow jobs or clock skew.
+- **Separating static documentation hosting from compute** avoids platform constraints (Netlify is appropriate for the site, not for scheduled Python workers).
 
-## Docker
+## Future Improvements
 
-Build:
-
-```bash
-docker build -t automation-system .
-```
-
-Run:
-
-```bash
-docker run --rm automation-system
-```
-
-## Scaling Guidance
-
-- Move task registration to dynamic plugin discovery (entry points).
-- Add persistent job run store (Postgres/Redis) for run history.
-- Use queue workers (Celery/RQ) for heavy asynchronous workloads.
-- Add tracing + metrics (OpenTelemetry/Prometheus) for full observability.
-- Add secret management (Vault/SSM) for secure credential handling.
-# Automation System (Production-Style Python Platform)
-
-This project is a modular automation platform for API/web workflows, scheduled pipelines, data transformation, and notification-driven operations.
-
-It is designed to look and behave like an internal company tool, not a one-off script.
-
-## What This System Does
-
-- Executes reusable task plugins in workflow pipelines.
-- Fetches paginated API data with retry and timeout handling.
-- Processes and enriches data with pandas.
-- Exports outputs to CSV/JSON.
-- Sends notifications on job completion/failure/threshold events.
-- Runs jobs on interval or cron schedules using APScheduler.
-- Emits structured JSON logs for operations and monitoring.
-
-## Project Structure
-
-- `core/scheduler.py`: Scheduling service and job lifecycle hooks.
-- `core/task_runner.py`: Plugin discovery + workflow execution engine.
-- `tasks/base.py`: Task contract (`BaseTask`) and shared `TaskContext`.
-- `tasks/fetch_data.py`: API ingestion task.
-- `tasks/process_data.py`: pandas transform and export tasks.
-- `tasks/threshold_alert.py`: Conditional alert task.
-- `services/scraper.py`: HTTP client wrapper with retries.
-- `services/notifier.py`: Webhook + SMTP notification adapter.
-- `services/browser_automation.py`: Optional Playwright scaffold.
-- `utils/config.py`: YAML configuration loader.
-- `utils/logging.py`: Structured JSON logger setup.
-- `config.yaml`: Config-driven workflows, schedules, data source and notifications.
-- `main.py`: CLI entrypoint.
-
-## Why Modular Design Matters
-
-- **Extensibility**: New automation behavior is a new task class, not a rewrite.
-- **Reusability**: Tasks can be recombined across multiple workflows.
-- **Testability**: Each task and service can be unit tested in isolation.
-- **Operational safety**: Shared concerns (logging, notifications, retries) are centralized.
-
-## How Scheduling Works
-
-The scheduler reads `schedule.jobs` from `config.yaml` and registers each job with APScheduler:
-
-- `trigger: interval` for every N seconds.
-- `trigger: cron` for specific times and weekdays.
-
-Scheduler emits job success/failure events into logs. You can run as a long-lived process or container service.
-
-## How Retries and Fault Tolerance Work
-
-- API calls retry with exponential backoff in `ApiScraper`.
-- Workflow failures are caught, logged, and notification events are emitted.
-- Scheduler uses `coalesce=True`, `misfire_grace_time`, and `max_instances=1` to reduce overlapping runs and stale bursts.
-
-## Run Locally
-
-1. Create environment and install deps:
-
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
-   ```
-
-2. List discovered tasks:
-
-   ```bash
-   python main.py list-tasks
-   ```
-
-3. Run one workflow now:
-
-   ```bash
-   python main.py run-workflow daily_posts_pipeline
-   ```
-
-4. Start scheduler service:
-
-   ```bash
-   python main.py start-scheduler
-   ```
-
-## Docker
-
-Build and run:
-
-```bash
-docker compose up --build
-```
-
-## Netlify (static project site)
-
-This repo includes a small static site under `site/` and `netlify.toml`. Netlify is used as a **documentation and landing page** host only. Long-running Python jobs (scheduler, workers) must run elsewhere (Docker, a VM, Railway, Render, and so on).
-
-1. Push the repository to GitHub (or GitLab/Bitbucket).
-2. In [Netlify](https://app.netlify.com/), choose **Add new site** → **Import an existing project**.
-3. Connect the repo and use these settings (also defined in `netlify.toml`):
-   - **Build command**: leave empty (no static site generator).
-   - **Publish directory**: `site`.
-4. Deploy. Update the GitHub URL in `site/index.html` if you still see the `YOUR_ORG` placeholder.
-
-Local preview with Netlify CLI (optional):
-
-```bash
-npx netlify-cli dev
-```
-
-## Define Tasks and Workflows
-
-### 1) Add a task plugin
-
-Create a class in `tasks/` that extends `BaseTask` and provides a unique `task_name`.
-
-### 2) Add it to workflow config
-
-Register in `config.yaml`:
-
-```yaml
-workflows:
-  my_pipeline:
-    - task: "fetch_api_data"
-      params: { pages: 2, per_page: 50 }
-    - task: "process_data"
-      params: { long_post_threshold: 150 }
-```
-
-### 3) Schedule it
-
-```yaml
-schedule:
-  jobs:
-    - id: "my_pipeline_hourly"
-      workflow: "my_pipeline"
-      trigger: "interval"
-      seconds: 3600
-```
-
-## Real-World Use Cases
-
-- **Sales Ops**: Pull CRM leads hourly, score/enrich, alert Slack for high-value leads.
-- **Ecommerce**: Scrape competitor pricing, normalize, trigger undercut alerts.
-- **Data Quality**: Daily API checks, produce anomaly reports, notify on thresholds.
-- **Finance Ops**: Reconcile transactions from multiple APIs and export audit files.
-
-## Scale-Up Path
-
-- Move from local files to object storage / database persistence.
-- Add queue-based execution (Redis/Celery) for high job volume.
-- Add OpenTelemetry metrics/tracing and alert dashboards.
-- Package tasks into internal plugins and enforce schema validation.
-- Add integration tests and canary workflows before production rollout.
+- Deduplicate and validate `config.yaml` (single schema, reject ambiguous duplicate keys) and add a small config validation step at startup.
+- Add automated tests (`pytest`) for `TaskRunner`, retry helper, and representative pipeline runs with HTTP mocking.
+- Normalize Docker and compose entrypoints to a single Python version and CLI command surface.
+- Optional plugin discovery via entry points to register tasks without editing `main.py`.
+- Persist run history (SQLite/Postgres) and expose a minimal status API or CLI report for auditing.
